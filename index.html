@@ -366,6 +366,7 @@
       <label for="gNota">Nota (opcional)</label>
       <input id="gNota" type="text" placeholder="¿En qué fue?" autocomplete="off">
       <button class="btn" id="btnGasto">Guardar gasto</button>
+      <button class="btn secundario" id="btnGastoCancelar" hidden>Cancelar corrección</button>
     </div>
     <div class="card">
       <h2>Tus gastos</h2>
@@ -408,6 +409,7 @@
       <label for="iNota">Nota (opcional)</label>
       <input id="iNota" type="text" placeholder="¿De qué fue?" autocomplete="off">
       <button class="btn" id="btnIngreso">Guardar ingreso</button>
+      <button class="btn secundario" id="btnIngresoCancelar" hidden>Cancelar corrección</button>
     </div>
     <div class="card">
       <h2>Tus ingresos</h2>
@@ -460,6 +462,7 @@
       </div>
       <p class="hint">Lo que marques acá suma al objetivo "Fondo de seguridad" en Análisis.</p>
       <button class="btn" id="btnInversion">Guardar inversión</button>
+      <button class="btn secundario" id="btnInversionCancelar" hidden>Cancelar corrección</button>
     </div>
     <div class="card">
       <h2>Tus inversiones</h2>
@@ -619,6 +622,12 @@
         <button class="btn" id="btnObjetivo">Crear objetivo</button>
       </div>
     </div>
+    <div class="card">
+      <h2>Categorías mes a mes</h2>
+      <p style="font-size:.8rem;color:var(--suave);margin-bottom:8px;">El total gastado en cada categoría, en los últimos 6 meses. Tocá una categoría para desplegar sus movimientos.</p>
+      <div id="anCatMes" class="vacio">Sin gastos todavía.</div>
+      <div id="anCatDetalle"></div>
+    </div>
   </section>
 </main>
 
@@ -746,11 +755,23 @@ function claveDeHoja(hoja) {
 // Registros de la planilla + los que todavía están por subir (marcados _pendiente).
 // Los que tienen un borrado pendiente desaparecen de la vista al instante.
 function conPendientes(hoja) {
-  var porBorrar = {};
+  var porBorrar = {}, porEditar = {};
   estado.pendientes.forEach(function (r) {
-    if (r.hoja === hoja && r.accion === 'fila_borrar') porBorrar[String(r.id)] = true;
+    if (r.hoja !== hoja) return;
+    if (r.accion === 'fila_borrar') porBorrar[String(r.id)] = true;
+    if (r.accion === 'fila_editar') porEditar[String(r.id)] = r.datos;
   });
   var base = (estado.datos[claveDeHoja(hoja)] || []).filter(function (f) { return !porBorrar[String(f.id)]; });
+  // Las ediciones pendientes se ven al toque, pisando los valores viejos
+  base = base.map(function (f) {
+    var ed = porEditar[String(f.id)];
+    if (!ed) return f;
+    var o = {};
+    Object.keys(f).forEach(function (c) { o[c] = f[c]; });
+    Object.keys(ed).forEach(function (c) { o[c.toLowerCase()] = ed[c]; });
+    o._pendiente = true;
+    return o;
+  });
   var ids = {};
   base.forEach(function (f) { ids[String(f.id)] = true; });
   estado.pendientes.forEach(function (r) {
@@ -1102,6 +1123,23 @@ function guardar(registro, btn, alTerminar) {
   aviso('ok', 'Anotado. Se está subiendo a tu planilla…');
   procesarCola();
 }
+// Edita un registro ya guardado (viaja por la cola con fila_editar).
+// Si el registro todavía estaba por subir, se corrigen sus datos en la cola.
+function guardarEdicion(hoja, id, datos) {
+  id = String(id);
+  var enCola = estado.pendientes.filter(function (r) { return r.accion === 'fila' && r.hoja === hoja && String(r.id) === id; })[0];
+  if (enCola) {
+    Object.keys(datos).forEach(function (c) { enCola.datos[c] = datos[c]; });
+  } else {
+    // Una sola edición pendiente por registro: la nueva reemplaza la anterior
+    estado.pendientes = estado.pendientes.filter(function (r) { return !(r.accion === 'fila_editar' && r.hoja === hoja && String(r.id) === id); });
+    estado.pendientes.push({ accion: 'fila_editar', hoja: hoja, id: id, datos: datos });
+  }
+  lsSet(LS.pendientes, estado.pendientes);
+  pintarTodo();
+  aviso('ok', 'Corregido. Se está actualizando en tu planilla…');
+  procesarCola();
+}
 // Borra un registro de la planilla (desaparece al toque de la vista; el
 // borrado real viaja por la misma cola). Si el registro todavía estaba
 // esperando para subir, alcanza con sacarlo de la cola.
@@ -1158,6 +1196,83 @@ function montosSegunMoneda(pfx, claveEstado, montoInput) {
   if (!(cotiz > 0)) return null;
   return { MONTO: Math.round(montoInput * cotiz * 100) / 100, MONEDA: 'USD', MONTO_USD: montoInput, COTIZACION: cotiz };
 }
+// ═══ Corregir un movimiento ya cargado (lápiz ✎ en las listas) ═══
+var EDIT_BTNS = { GASTOS: ['btnGasto', 'Guardar gasto'], INGRESOS: ['btnIngreso', 'Guardar ingreso'], INVERSIONES: ['btnInversion', 'Guardar inversión'] };
+estado.editando = null;
+function setToggle(contId, claveEstado, valor) {
+  estado[claveEstado] = valor;
+  document.querySelectorAll('#' + contId + ' button').forEach(function (b) { b.classList.toggle('activo', b.dataset.v === valor); });
+}
+function asegurarOpcion(sel, valor) {
+  valor = String(valor || '');
+  if (!valor) return;
+  var existe = false;
+  for (var i = 0; i < sel.options.length; i++) if (sel.options[i].value === valor) existe = true;
+  if (!existe) {
+    var o = document.createElement('option');
+    o.value = valor; o.textContent = valor;
+    sel.insertBefore(o, sel.firstChild);
+  }
+  sel.value = valor;
+}
+function editarMovimiento(hoja, f) {
+  estado.editando = { hoja: hoja, id: String(f.id) };
+  if (hoja === 'GASTOS') {
+    var esUsdG = String(f.moneda) === 'USD';
+    setToggle('gMoneda', 'monedaGasto', esUsdG ? 'USD' : 'ARS');
+    $('gMontoLabel').textContent = esUsdG ? 'Monto (US$)' : 'Monto ($)';
+    $('gUsdExtra').hidden = !esUsdG;
+    $('gCotiz').value = esUsdG ? (f.cotizacion || '') : '';
+    $('gMonto').value = esUsdG ? (f.monto_usd || '') : (f.monto || '');
+    $('gFecha').value = String(f.fecha).slice(0, 10);
+    asegurarOpcion($('gCategoria'), f.categoria);
+    setToggle('gTipo', 'tipoGasto', String(f.tipo) === 'Fijo' ? 'Fijo' : 'Variable');
+    asegurarOpcion($('gMedio'), f.medio);
+    $('gNota').value = f.nota || '';
+  } else if (hoja === 'INGRESOS') {
+    var esUsdI = String(f.moneda) === 'USD';
+    setToggle('iMoneda', 'monedaIngreso', esUsdI ? 'USD' : 'ARS');
+    $('iMontoLabel').textContent = esUsdI ? 'Monto (US$)' : 'Monto ($)';
+    $('iUsdExtra').hidden = !esUsdI;
+    $('iCotiz').value = esUsdI ? (f.cotizacion || '') : '';
+    $('iMonto').value = esUsdI ? (f.monto_usd || '') : (f.monto || '');
+    $('iFecha').value = String(f.fecha).slice(0, 10);
+    asegurarOpcion($('iCategoria'), f.categoria);
+    asegurarOpcion($('iCuenta'), f.cuenta);
+    $('iNota').value = f.nota || '';
+  } else {
+    setToggle('vTipo', 'tipoInversion', String(f.tipo).toLowerCase() === 'venta' ? 'Venta' : 'Compra');
+    var esUsdV = invMoneda(f) === 'USD';
+    setToggle('vMoneda', 'monedaInversion', esUsdV ? 'USD' : 'ARS');
+    $('vMontoLabel').textContent = esUsdV ? 'Monto (US$)' : 'Monto ($)';
+    $('vFecha').value = String(f.fecha).slice(0, 10);
+    $('vMonto').value = invValor(f) || '';
+    $('vPlataforma').value = f.plataforma || '';
+    $('vActivo').value = f.activo || '';
+    $('vCantidad').value = f.cantidad || '';
+    $('vNota').value = f.nota || '';
+    setToggle('vFondo', 'fondoInversion', String(f.fondo || '').trim() ? 'Sí' : '');
+  }
+  var par = EDIT_BTNS[hoja];
+  $(par[0]).textContent = 'Guardar corrección';
+  $(par[0] + 'Cancelar').hidden = false;
+  document.querySelector('.pantalla.activa .card').scrollIntoView({ behavior: 'smooth' });
+  aviso('info', 'Corregí arriba lo que haga falta y tocá "Guardar corrección".');
+}
+function cancelarEdicion() {
+  estado.editando = null;
+  Object.keys(EDIT_BTNS).forEach(function (h) {
+    $(EDIT_BTNS[h][0]).textContent = EDIT_BTNS[h][1];
+    $(EDIT_BTNS[h][0] + 'Cancelar').hidden = true;
+  });
+  $('gMonto').value = ''; $('gNota').value = '';
+  $('iMonto').value = ''; $('iNota').value = '';
+  $('vMonto').value = ''; $('vCantidad').value = ''; $('vNota').value = '';
+}
+['btnGastoCancelar', 'btnIngresoCancelar', 'btnInversionCancelar'].forEach(function (id) {
+  $(id).addEventListener('click', cancelarEdicion);
+});
+
 $('btnGasto').addEventListener('click', function () {
   var monto = parseFloat($('gMonto').value);
   if (!$('gFecha').value) return aviso('error', 'Poné la fecha del gasto.');
@@ -1165,6 +1280,16 @@ $('btnGasto').addEventListener('click', function () {
   if ($('gCategoria').value === NUEVA || $('gMedio').value === NUEVA) return aviso('error', 'Elegí una categoría y un medio de pago.');
   var plata = montosSegunMoneda('g', 'monedaGasto', monto);
   if (!plata) return aviso('error', 'Poné a cuánto está el dólar para calcular los pesos.');
+  if (estado.editando && estado.editando.hoja === 'GASTOS') {
+    guardarEdicion('GASTOS', estado.editando.id, {
+      FECHA: $('gFecha').value, MONTO: plata.MONTO,
+      MONEDA: plata.MONEDA, MONTO_USD: plata.MONTO_USD, COTIZACION: plata.COTIZACION,
+      CATEGORIA: $('gCategoria').value, TIPO: estado.tipoGasto, MEDIO: $('gMedio').value,
+      NOTA: $('gNota').value.trim()
+    });
+    cancelarEdicion();
+    return;
+  }
   var idG = nuevoId();
   guardar({
     accion: 'fila', hoja: 'GASTOS', id: idG, esquema: ESQUEMAS.GASTOS,
@@ -1184,6 +1309,16 @@ $('btnIngreso').addEventListener('click', function () {
   if ($('iCategoria').value === NUEVA || $('iCuenta').value === NUEVA) return aviso('error', 'Elegí una categoría y una cuenta.');
   var plataI = montosSegunMoneda('i', 'monedaIngreso', monto);
   if (!plataI) return aviso('error', 'Poné a cuánto está el dólar para calcular los pesos.');
+  if (estado.editando && estado.editando.hoja === 'INGRESOS') {
+    guardarEdicion('INGRESOS', estado.editando.id, {
+      FECHA: $('iFecha').value, MONTO: plataI.MONTO,
+      MONEDA: plataI.MONEDA, MONTO_USD: plataI.MONTO_USD, COTIZACION: plataI.COTIZACION,
+      CATEGORIA: $('iCategoria').value, CUENTA: $('iCuenta').value,
+      NOTA: $('iNota').value.trim()
+    });
+    cancelarEdicion();
+    return;
+  }
   var idI = nuevoId();
   guardar({
     accion: 'fila', hoja: 'INGRESOS', id: idI, esquema: ESQUEMAS.INGRESOS,
@@ -1227,6 +1362,18 @@ $('btnInversion').addEventListener('click', function () {
   if (!$('vFecha').value) return aviso('error', 'Poné la fecha del movimiento.');
   if (!(monto > 0)) return aviso('error', 'Poné el monto del movimiento.');
   if (!$('vPlataforma').value.trim()) return aviso('error', 'Poné la plataforma (Binance, Lemon, MP…).');
+  if (estado.editando && estado.editando.hoja === 'INVERSIONES') {
+    guardarEdicion('INVERSIONES', estado.editando.id, {
+      FECHA: $('vFecha').value, TIPO: estado.tipoInversion,
+      PLATAFORMA: $('vPlataforma').value.trim(), ACTIVO: $('vActivo').value.trim(),
+      MONEDA: estado.monedaInversion, MONTO: monto,
+      MONTO_USD: estado.monedaInversion === 'USD' ? monto : '',
+      CANTIDAD: parseFloat($('vCantidad').value) || '',
+      NOTA: $('vNota').value.trim(), FONDO: estado.fondoInversion
+    });
+    cancelarEdicion();
+    return;
+  }
   var idV = nuevoId();
   guardar({
     accion: 'fila', hoja: 'INVERSIONES', id: idV, esquema: ESQUEMAS.INVERSIONES,
@@ -1744,6 +1891,7 @@ function descPendiente(r) {
     ? (d.MONEDA === 'ARS' ? fmtARS : fmtUSD).format(parseFloat(d.MONTO || d.MONTO_USD) || 0)
     : fmtDesc.format(parseFloat(d.MONTO || d.META || d.INGRESOS) || 0);
   if (r.accion === 'fila_borrar') que = 'Borrar ' + que.toLowerCase();
+  if (r.accion === 'fila_editar') que = 'Corregir ' + que.toLowerCase();
   if (r.hoja === 'NOTAS') return que + (detalle ? ' · ' + detalle : '');
   return que + (d.FECHA ? ' · ' + fmtFecha(d.FECHA) : '') + (detalle ? ' · ' + detalle : '') + ' · ' + monto;
 }
@@ -1793,12 +1941,18 @@ function procesarCola() {
   pintarPendientes();
   var reg = estado.pendientes[0];
   enviarRegistro(reg).then(function () {
-    estado.pendientes = estado.pendientes.filter(function (r) { return r.id !== reg.id; });
+    estado.pendientes = estado.pendientes.filter(function (r) { return r !== reg; });
     lsSet(LS.pendientes, estado.pendientes);
     // Refleja el cambio confirmado sin esperar la próxima sincronización.
     var k = claveDeHoja(reg.hoja);
     if (k && reg.accion === 'fila_borrar') {
       estado.datos[k] = (estado.datos[k] || []).filter(function (f) { return String(f.id) !== String(reg.id); });
+      lsSet(LS.datos, estado.datos);
+    } else if (k && reg.accion === 'fila_editar') {
+      (estado.datos[k] || []).forEach(function (f) {
+        if (String(f.id) !== String(reg.id)) return;
+        Object.keys(reg.datos || {}).forEach(function (c) { f[c.toLowerCase()] = reg.datos[c]; });
+      });
       lsSet(LS.datos, estado.datos);
     } else if (k && !(estado.datos[k] || []).some(function (f) { return String(f.id) === String(reg.id); })) {
       (estado.datos[k] = estado.datos[k] || []).push(objDeDatos(reg.datos));
@@ -1905,6 +2059,11 @@ function pintarLista(idEl, filas, tipo, pfx) {
     det.appendChild(b); det.appendChild(s);
     div.appendChild(det); div.appendChild(plata);
     var hoja = pfx === 'g' ? 'GASTOS' : pfx === 'i' ? 'INGRESOS' : 'INVERSIONES';
+    var ed = document.createElement('button');
+    ed.type = 'button'; ed.className = 'btnX'; ed.textContent = '✎';
+    ed.title = 'Corregir este registro';
+    ed.addEventListener('click', function () { editarMovimiento(hoja, f); });
+    div.appendChild(ed);
     var x = document.createElement('button');
     x.type = 'button'; x.className = 'btnX'; x.textContent = '✕';
     x.title = 'Borrar este registro';
@@ -2767,10 +2926,132 @@ function sumarPor(filas, campo, valor) {
   });
   return Object.keys(acc).map(function (k) { return [k, acc[k]]; }).sort(function (a, b) { return b[1] - a[1]; });
 }
+// ═══ Cuadro resumen: total por categoría en los últimos 6 meses ═══
+var catMesAbierta = null;
+function pintarCatMes() {
+  var cont = $('anCatMes'), det = $('anCatDetalle');
+  det.innerHTML = '';
+  // Últimos 6 meses incluyendo el actual
+  var hoy = new Date(), meses = [];
+  for (var i = -5; i <= 0; i++) {
+    var d = new Date(hoy.getFullYear(), hoy.getMonth() + i, 1);
+    meses.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'));
+  }
+  var desde = meses[0];
+  var gastos = conPendientes('GASTOS').filter(function (f) { var m = mesDe(f); return m >= desde && m <= meses[meses.length - 1]; });
+  if (!gastos.length) { cont.className = 'vacio'; cont.textContent = 'Sin gastos todavía.'; return; }
+  cont.className = '';
+
+  var porCat = {}; // cat -> {meses: {m: total}, total, filas: []}
+  gastos.forEach(function (f) {
+    var c = f.categoria || 'Sin dato';
+    var p = porCat[c] = porCat[c] || { meses: {}, total: 0, filas: [] };
+    var v = parseFloat(f.monto) || 0;
+    p.meses[mesDe(f)] = (p.meses[mesDe(f)] || 0) + v;
+    p.total += v;
+    p.filas.push(f);
+  });
+  var cats = Object.keys(porCat).sort(function (a, b) { return porCat[b].total - porCat[a].total; });
+
+  cont.innerHTML = '';
+  var wrap = document.createElement('div');
+  wrap.className = 'tablaMesesWrap';
+  var tabla = document.createElement('table');
+  tabla.className = 'tablaMeses';
+
+  var trCab = document.createElement('tr');
+  var th0 = document.createElement('th'); th0.className = 'fijaCol';
+  trCab.appendChild(th0);
+  meses.forEach(function (m) {
+    var th = document.createElement('th');
+    var p = m.split('-');
+    th.innerHTML = '<b>' + MESES[parseInt(p[1], 10) - 1].slice(0, 3) + ' ' + p[0].slice(2) + '</b>';
+    trCab.appendChild(th);
+  });
+  var thT = document.createElement('th');
+  thT.innerHTML = '<b>Total</b>';
+  trCab.appendChild(thT);
+  tabla.appendChild(trCab);
+
+  cats.forEach(function (c) {
+    var tr = document.createElement('tr');
+    tr.style.cursor = 'pointer';
+    var th = document.createElement('th');
+    th.className = 'fijaCol';
+    th.textContent = (catMesAbierta === c ? '▾ ' : '▸ ') + c;
+    tr.appendChild(th);
+    meses.forEach(function (m) {
+      var td = document.createElement('td');
+      var v = porCat[c].meses[m] || 0;
+      td.textContent = v ? fmtARS.format(v) : '—';
+      if (v) td.style.color = 'var(--terracota)';
+      tr.appendChild(td);
+    });
+    var tdT = document.createElement('td');
+    tdT.textContent = fmtARS.format(porCat[c].total);
+    tdT.style.fontWeight = '800';
+    tdT.style.color = 'var(--terracota)';
+    tr.appendChild(tdT);
+    tr.addEventListener('click', function () {
+      catMesAbierta = catMesAbierta === c ? null : c;
+      pintarCatMes();
+    });
+    tabla.appendChild(tr);
+  });
+
+  var trTot = document.createElement('tr');
+  trTot.className = 'filaBalance';
+  var thTot = document.createElement('th'); thTot.className = 'fijaCol'; thTot.textContent = 'Total';
+  trTot.appendChild(thTot);
+  var totalGral = 0;
+  meses.forEach(function (m) {
+    var td = document.createElement('td');
+    var v = cats.reduce(function (s, c) { return s + (porCat[c].meses[m] || 0); }, 0);
+    totalGral += v;
+    td.textContent = v ? fmtARS.format(v) : '—';
+    td.style.color = 'var(--amarillo)';
+    trTot.appendChild(td);
+  });
+  var tdTG = document.createElement('td');
+  tdTG.textContent = fmtARS.format(totalGral);
+  tdTG.style.color = 'var(--amarillo)';
+  trTot.appendChild(tdTG);
+  tabla.appendChild(trTot);
+
+  wrap.appendChild(tabla);
+  cont.appendChild(wrap);
+
+  // Detalle desplegado de la categoría elegida
+  if (catMesAbierta && porCat[catMesAbierta]) {
+    var tit = document.createElement('p');
+    tit.className = 'hint';
+    tit.style.marginTop = '10px';
+    tit.textContent = catMesAbierta + ' · movimientos de los últimos 6 meses:';
+    det.appendChild(tit);
+    var caja = document.createElement('div');
+    caja.className = 'detalleCat abierto';
+    porCat[catMesAbierta].filas.slice().sort(ordenarPorFecha).forEach(function (f) {
+      var m = document.createElement('div'); m.className = 'mov';
+      var izq = document.createElement('span');
+      var extra = [];
+      if (f.medio) extra.push(f.medio);
+      if (String(f.tipo) === 'Fijo') extra.push('Fijo');
+      if (f.nota) extra.push(f.nota);
+      izq.textContent = fmtFecha(f.fecha) + '/' + String(f.fecha).slice(2, 4) + (extra.length ? ' · ' + extra.join(' · ') : '');
+      var der = document.createElement('b');
+      der.textContent = fmtARS.format(f.monto || 0);
+      m.appendChild(izq); m.appendChild(der);
+      caja.appendChild(m);
+    });
+    det.appendChild(caja);
+  }
+}
+
 function pintarAnalisis() {
   pintarSelectorMeses();
   pintarProyeccion();
   pintarObjetivos();
+  pintarCatMes();
   var mes = $('mesSelector').value;
   var gastosMes = conPendientes('GASTOS').filter(function (f) { return claveDePeriodo(f) === mes; });
   var ingresosMes = conPendientes('INGRESOS').filter(function (f) { return claveDePeriodo(f) === mes; });
