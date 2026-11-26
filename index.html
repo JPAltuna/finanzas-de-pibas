@@ -1207,9 +1207,6 @@ function editarMovimiento(hoja, f) {
     setToggle('gTipo', 'tipoGasto', String(f.tipo) === 'Fijo' ? 'Fijo' : 'Variable');
     asegurarOpcion($('gMedio'), f.medio);
     $('gNota').value = f.nota || '';
-    $('verCuotas').hidden = true;
-    $('cuotasExtra').hidden = true;
-    $('gCuotas').value = '';
   } else if (hoja === 'INGRESOS') {
     var esUsdI = String(f.moneda) === 'USD';
     setToggle('iMoneda', 'monedaIngreso', esUsdI ? 'USD' : 'ARS');
@@ -1277,14 +1274,26 @@ $('btnGasto').addEventListener('click', function () {
   if ($('gCategoria').value === NUEVA || $('gMedio').value === NUEVA) return aviso('error', 'Elegí una categoría y un medio de pago.');
   var plata = montosSegunMoneda('g', 'monedaGasto', monto);
   if (!plata) return aviso('error', 'Poné a cuánto está el dólar para calcular los pesos.');
-  // Gasto en cuotas: se generan N gastos fijos, uno por mes, total ÷ cuotas
-  var nCuotas = (!$('cuotasExtra').hidden && !estado.editando) ? (parseInt($('gCuotas').value, 10) || 0) : 0;
+  // Gasto en cuotas: total ÷ N, un gasto fijo por mes. Si se está
+  // CORRIGIENDO un gasto existente, ese pasa a ser la cuota 1/N y se
+  // crean las restantes (convertir un gasto ya cargado en cuotas).
+  var nCuotas = !$('cuotasExtra').hidden ? (parseInt($('gCuotas').value, 10) || 0) : 0;
   if (nCuotas >= 2) {
     if (plata.MONEDA === 'USD') return aviso('error', 'Las cuotas por ahora van solo en pesos.');
     var cuota = Math.round(plata.MONTO / nCuotas);
     var primera = plata.MONTO - cuota * (nCuotas - 1); // la primera absorbe el redondeo
     var notaBase = $('gNota').value.trim();
-    for (var i = 0; i < nCuotas; i++) {
+    var desdeCuota = 0;
+    if (estado.editando && estado.editando.hoja === 'GASTOS') {
+      guardarEdicion('GASTOS', estado.editando.id, {
+        FECHA: $('gFecha').value, MONTO: primera,
+        MONEDA: 'ARS', MONTO_USD: '', COTIZACION: '',
+        CATEGORIA: $('gCategoria').value, TIPO: 'Fijo', MEDIO: $('gMedio').value,
+        NOTA: (notaBase ? notaBase + ' · ' : '') + 'cuota 1/' + nCuotas
+      });
+      desdeCuota = 1;
+    }
+    for (var i = desdeCuota; i < nCuotas; i++) {
       var idC = nuevoId();
       guardar({
         accion: 'fila', hoja: 'GASTOS', id: idC, esquema: ESQUEMAS.GASTOS,
@@ -1297,6 +1306,7 @@ $('btnGasto').addEventListener('click', function () {
         }
       }, null, function () {});
     }
+    if (estado.editando) cancelarEdicion();
     $('gMonto').value = ''; $('gNota').value = ''; $('gCuotas').value = '';
     $('cuotasExtra').hidden = true;
     $('verCuotas').textContent = '▸ ¿Es en cuotas?';
