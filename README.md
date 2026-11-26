@@ -125,6 +125,16 @@ promedio, la app te estima cuándo llegás. El **fondo de seguridad**
 ya calculada. Y la regla 50-30-20 pasa a medir el ahorro real: lo que
 efectivamente aportaste a tus objetivos en el mes.
 
+## Compras en cuotas y tarjeta de crédito
+
+Al cargar un gasto, tocá **"¿Es en cuotas?"**: ponés el monto **total**
+(con interés si lo tiene) y cuántas cuotas, y la app genera un gasto fijo
+por mes desde la fecha que pusiste, con nota "cuota 1/3", "2/3"… Cada
+cuota es un gasto normal (se corrige o borra sola) y las futuras se ven
+venir en el cuadro "Categorías mes a mes" de la pestaña Meses.
+Para la tarjeta de crédito: creá "Tarjeta" como medio de pago, y cargá
+los gastos con la **fecha en que los vas a pagar** (la del resumen).
+
 ## ¿Y si cargo algo sin internet?
 
 Queda guardado en el teléfono y se sube solo cuando vuelve la conexión
