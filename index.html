@@ -240,11 +240,14 @@
   .tablaMeses { border-collapse: collapse; font-size: .8rem; white-space: nowrap; }
   .tablaMeses th, .tablaMeses td { padding: 7px 9px; text-align: right; border-bottom: 1px dashed var(--borde); }
   .tablaMeses tr:last-child th, .tablaMeses tr:last-child td { border-bottom: none; }
+  /* Anchos fijos para que el cuadro principal y el de categorías queden alineados */
   .tablaMeses th.fijaCol {
     position: sticky; left: 0; z-index: 2; text-align: left;
     background: var(--crema); color: var(--suave); font-weight: 700; font-size: .74rem;
-    max-width: 110px; white-space: normal; padding-left: 2px;
+    width: 104px; min-width: 104px; max-width: 104px; white-space: normal; padding-left: 2px;
+    box-sizing: border-box;
   }
+  .tablaMeses th:not(.fijaCol), .tablaMeses td { min-width: 114px; max-width: 114px; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
   .tablaMeses tr:first-child th { text-align: center; }
   .tablaMeses tr:first-child th b { display: block; color: var(--tinta); font-size: .82rem; }
   .tablaMeses tr:first-child th small { color: var(--suave); font-weight: 400; font-size: .68rem; }
@@ -260,7 +263,7 @@
   .tablaMeses .filaBalance td, .tablaMeses .filaBalance th { border-top: 1.5px solid var(--borde); font-weight: 800; }
   .tablaMeses .filaAcum td { font-weight: 700; opacity: .9; }
   .tablaMeses td input {
-    width: 96px; padding: 6px 7px; text-align: right; font-size: .8rem;
+    width: 100%; box-sizing: border-box; padding: 6px 7px; text-align: right; font-size: .8rem;
     border-radius: 7px 2px 7px 2px;
   }
 
@@ -534,32 +537,6 @@
       <div id="listaMeses" class="vacio">Cargando…</div>
     </div>
     <div class="card">
-      <h2>Eventos proyectados</h2>
-      <p style="font-size:.8rem;color:var(--suave);margin-bottom:8px;">Cosas puntuales que vienen y mueven la aguja: un viaje, un retiro, turnos médicos. Se suman a la proyección de su mes.</p>
-      <div id="listaEventos" class="vacio">Sin eventos anotados.</div>
-      <span class="verMas" id="verNuevoEvento">▸ Nuevo evento</span>
-      <div id="formEvento" hidden>
-        <label for="evNombre">¿Qué es?</label>
-        <input id="evNombre" type="text" placeholder="Ej: Retiro, viaje, turno médico…" autocomplete="off">
-        <label>Tipo</label>
-        <div class="toggle" id="evTipo">
-          <button type="button" data-v="Gasto" class="activo">Gasto extra</button>
-          <button type="button" data-v="Ingreso">Ingreso extra</button>
-        </div>
-        <div class="fila2">
-          <div>
-            <label for="evMes">¿En qué mes?</label>
-            <select id="evMes"></select>
-          </div>
-          <div>
-            <label for="evMonto">Monto ($)</label>
-            <input id="evMonto" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0">
-          </div>
-        </div>
-        <button class="btn" id="btnEvento">Guardar evento</button>
-      </div>
-    </div>
-    <div class="card">
       <h2>Categorías mes a mes</h2>
       <p style="font-size:.8rem;color:var(--suave);margin-bottom:8px;">El total gastado en cada categoría, en los últimos 6 meses — para armar la proyección de arriba con números reales. Tocá una categoría para desplegar sus movimientos.</p>
       <div id="anCatMes" class="vacio">Sin gastos todavía.</div>
@@ -672,7 +649,7 @@ if (!estado.datos.notas) estado.datos.notas = [];
 estado.plazoObjetivo = 'Corto';
 estado.monedaObjetivo = 'ARS';
 estado.monedaInversion = 'USD';
-estado.tipoEvento = 'Gasto';
+
 
 var $ = function (id) { return document.getElementById(id); };
 var fmtARS = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 0 });
@@ -2666,6 +2643,7 @@ function pintarMeses() {
 
   var wrap = document.createElement('div');
   wrap.className = 'tablaMesesWrap';
+  wrap.id = 'wrapMesaMes';
   var tabla = document.createElement('table');
   tabla.className = 'tablaMeses';
 
@@ -2762,13 +2740,14 @@ function pintarMeses() {
   });
   tabla.appendChild(trAc);
 
-  // Eventos con nombre y color, abajo de todo: cálido si es gasto, verde si es ingreso
+  // Eventos directo en el cuadro: se tocan para anotar (como las notas).
+  // Cálido si es gasto, verde si es ingreso extra.
   var trEv = filaDe('Eventos ✦');
   datos.forEach(function (d) {
     var td = document.createElement('td');
     td.className = (d.esFuturo ? 'colProv' : '') + (d.esActual ? ' colActual' : '');
     var evs = eventosDeMes(d.m);
-    if (!evs.length) { td.textContent = '—'; trEv.appendChild(td); return; }
+    if (!evs.length) td.textContent = d.esFuturo || d.esActual ? '✎ anotar' : '—';
     evs.forEach(function (e) {
       var esIng = String(e.tipo) === 'Ingreso';
       var nom = String(e.nombre || 'Evento');
@@ -2776,9 +2755,19 @@ function pintarMeses() {
       // Dos renglones (nombre arriba, monto abajo) para no ensanchar la columna
       var sp1 = document.createElement('span');
       sp1.className = 'apilado';
-      sp1.textContent = '✦ ' + (nom.length > 15 ? nom.slice(0, 14) + '…' : nom);
+      sp1.textContent = '✦ ' + (nom.length > 13 ? nom.slice(0, 12) + '…' : nom);
       sp1.title = nom + ' · ' + (esIng ? 'ingreso extra' : 'gasto extra');
       sp1.style.color = color;
+      var xE = document.createElement('button');
+      xE.type = 'button'; xE.className = 'btnX'; xE.textContent = '✕';
+      xE.title = 'Borrar este evento';
+      xE.style.padding = '0 4px';
+      xE.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (!confirm('¿Borrar el evento "' + nom + '"?')) return;
+        borrarRegistro('EVENTOS', e);
+      });
+      sp1.appendChild(xE);
       var sp2 = document.createElement('span');
       sp2.className = 'apilado';
       sp2.textContent = (esIng ? '+ ' : '− ') + fmtARS.format(e.monto || 0);
@@ -2787,6 +2776,25 @@ function pintarMeses() {
       if (!d.esFuturo) { sp1.style.opacity = '.6'; sp2.style.opacity = '.6'; }
       td.appendChild(sp1); td.appendChild(sp2);
     });
+    if (d.esFuturo || d.esActual) {
+      td.classList.add('celNota');
+      td.title = 'Tocá para anotar un evento en ' + nombreMes(d.m);
+      td.addEventListener('click', function () {
+        var nombre = prompt('¿Qué evento viene en ' + nombreMes(d.m) + '? (un viaje, un retiro, un turno…)');
+        if (nombre === null || !nombre.trim()) return;
+        var mtxt = prompt('¿Cuánta plata mueve "' + nombre.trim() + '"?\nPoné el monto en pesos. Si es plata que ENTRA (ingreso extra), ponelo con + adelante (ej: +500000).');
+        if (mtxt === null) return;
+        mtxt = mtxt.trim();
+        var esIng = mtxt[0] === '+';
+        var monto = parseFloat(mtxt.replace(/[^\d]/g, ''));
+        if (!(monto > 0)) return aviso('error', 'No entendí el monto. Probá de nuevo con solo números.');
+        var idE = nuevoId();
+        guardar({
+          accion: 'fila', hoja: 'EVENTOS', id: idE, esquema: ESQUEMAS.EVENTOS,
+          datos: { ID: idE, MES: d.m, NOMBRE: nombre.trim(), TIPO: esIng ? 'Ingreso' : 'Gasto', MONTO: monto, REGISTRADO: ahora() }
+        }, null, function () {});
+      });
+    }
     trEv.appendChild(td);
   });
   tabla.appendChild(trEv);
@@ -2821,7 +2829,7 @@ function pintarMeses() {
 
   var nota = document.createElement('p');
   nota.className = 'hint';
-  nota.textContent = 'El acumulado arranca en ' + nombreMes(meses[0]) + '. En los meses teñidos (proyectados) podés escribir directo en los casilleros y guardar.';
+  nota.textContent = 'El acumulado arranca en ' + nombreMes(meses[0]) + '. En los meses teñidos (proyectados) podés escribir directo en los casilleros y guardar. Las filas de Eventos y Nota se tocan para anotar ahí mismo.';
   el.appendChild(nota);
 
   var btnG = document.createElement('button');
@@ -2847,71 +2855,8 @@ function pintarMeses() {
     aviso(cambios ? 'ok' : 'info', cambios ? 'Proyección guardada (' + cambios + ' mes' + (cambios === 1 ? '' : 'es') + ').' : 'No cambiaste ningún casillero.');
   });
   el.appendChild(btnG);
-  pintarEventos();
+
   pintarCatMes();
-}
-// ═══ Eventos proyectados ═══
-document.querySelectorAll('#evTipo button').forEach(function (b) {
-  b.addEventListener('click', function () {
-    estado.tipoEvento = b.dataset.v;
-    document.querySelectorAll('#evTipo button').forEach(function (x) { x.classList.toggle('activo', x === b); });
-  });
-});
-$('verNuevoEvento').addEventListener('click', function () {
-  var f = $('formEvento');
-  f.hidden = !f.hidden;
-  $('verNuevoEvento').textContent = (f.hidden ? '▸' : '▾') + ' Nuevo evento';
-  if (!f.hidden) {
-    var sel = $('evMes');
-    var actual = hoyISO().slice(0, 7);
-    var previo = sel.value;
-    sel.innerHTML = '';
-    mesesVentana().filter(function (m) { return m >= actual; }).forEach(function (m) {
-      var o = document.createElement('option');
-      o.value = m; o.textContent = nombreMes(m);
-      sel.appendChild(o);
-    });
-    if (previo) sel.value = previo;
-  }
-});
-$('btnEvento').addEventListener('click', function () {
-  var nombre = $('evNombre').value.trim();
-  var monto = parseFloat($('evMonto').value);
-  if (!nombre) return aviso('error', 'Ponele un nombre al evento.');
-  if (!(monto > 0)) return aviso('error', 'Poné el monto del evento.');
-  var idE = nuevoId();
-  guardar({
-    accion: 'fila', hoja: 'EVENTOS', id: idE, esquema: ESQUEMAS.EVENTOS,
-    datos: { ID: idE, MES: $('evMes').value, NOMBRE: nombre, TIPO: estado.tipoEvento, MONTO: monto, REGISTRADO: ahora() }
-  }, null, function () { $('evNombre').value = ''; $('evMonto').value = ''; });
-});
-function pintarEventos() {
-  var el = $('listaEventos');
-  var evs = conPendientes('EVENTOS').slice().sort(function (a, b) { return String(a.mes).localeCompare(String(b.mes)); });
-  if (!evs.length) { el.className = 'vacio'; el.textContent = 'Sin eventos anotados.'; return; }
-  el.className = ''; el.innerHTML = '';
-  evs.forEach(function (e) {
-    var esIng = String(e.tipo) === 'Ingreso';
-    var div = document.createElement('div'); div.className = 'mov';
-    var det = document.createElement('div'); det.className = 'det';
-    var b = document.createElement('b'); b.textContent = '✦ ' + (e.nombre || 'Evento');
-    var s = document.createElement('small');
-    s.textContent = nombreMes(String(e.mes).slice(0, 7)) + (e._pendiente ? ' · subiendo ↑' : '');
-    det.appendChild(b); det.appendChild(s);
-    var plata = document.createElement('div');
-    plata.className = 'plata ' + (esIng ? 'ingreso' : 'gasto');
-    plata.textContent = (esIng ? '+ ' : '− ') + fmtARS.format(e.monto || 0);
-    div.appendChild(det); div.appendChild(plata);
-    var x = document.createElement('button');
-    x.type = 'button'; x.className = 'btnX'; x.textContent = '✕';
-    x.title = 'Borrar este evento';
-    x.addEventListener('click', function () {
-      if (!confirm('¿Borrar el evento "' + (e.nombre || '') + '"?')) return;
-      borrarRegistro('EVENTOS', e);
-    });
-    div.appendChild(x);
-    el.appendChild(div);
-  });
 }
 
 function sumarPor(filas, campo, valor) {
@@ -2927,12 +2872,8 @@ var catMesAbierta = null;
 function pintarCatMes() {
   var cont = $('anCatMes'), det = $('anCatDetalle');
   det.innerHTML = '';
-  // Últimos 6 meses incluyendo el actual
-  var hoy = new Date(), meses = [];
-  for (var i = -5; i <= 0; i++) {
-    var d = new Date(hoy.getFullYear(), hoy.getMonth() + i, 1);
-    meses.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'));
-  }
+  // Los mismos meses que el cuadro principal, para que las columnas coincidan
+  var meses = mesesVentana();
   var desde = meses[0];
   var gastos = conPendientes('GASTOS').filter(function (f) { var m = mesDe(f); return m >= desde && m <= meses[meses.length - 1]; });
   if (!gastos.length) { cont.className = 'vacio'; cont.textContent = 'Sin gastos todavía.'; return; }
@@ -2952,14 +2893,18 @@ function pintarCatMes() {
   cont.innerHTML = '';
   var wrap = document.createElement('div');
   wrap.className = 'tablaMesesWrap';
+  wrap.id = 'wrapCatMes';
   var tabla = document.createElement('table');
   tabla.className = 'tablaMeses';
 
+  var actualCM = hoyISO().slice(0, 7);
   var trCab = document.createElement('tr');
   var th0 = document.createElement('th'); th0.className = 'fijaCol';
   trCab.appendChild(th0);
   meses.forEach(function (m) {
     var th = document.createElement('th');
+    if (m === actualCM) th.className = 'colActual';
+    if (m > actualCM) th.className = 'colProv';
     var p = m.split('-');
     th.innerHTML = '<b>' + MESES[parseInt(p[1], 10) - 1].slice(0, 3) + ' ' + p[0].slice(2) + '</b>';
     trCab.appendChild(th);
@@ -2978,6 +2923,8 @@ function pintarCatMes() {
     tr.appendChild(th);
     meses.forEach(function (m) {
       var td = document.createElement('td');
+      if (m === actualCM) td.className = 'colActual';
+      if (m > actualCM) td.className = 'colProv';
       var v = porCat[c].meses[m] || 0;
       td.textContent = v ? fmtARS.format(v) : '—';
       if (v) td.style.color = 'var(--terracota)';
@@ -3002,6 +2949,8 @@ function pintarCatMes() {
   var totalGral = 0;
   meses.forEach(function (m) {
     var td = document.createElement('td');
+    if (m === actualCM) td.className = 'colActual';
+    if (m > actualCM) td.className = 'colProv';
     var v = cats.reduce(function (s, c) { return s + (porCat[c].meses[m] || 0); }, 0);
     totalGral += v;
     td.textContent = v ? fmtARS.format(v) : '—';
@@ -3016,6 +2965,20 @@ function pintarCatMes() {
 
   wrap.appendChild(tabla);
   cont.appendChild(wrap);
+
+  // Scroll sincronizado con el cuadro principal: se mueven juntos
+  var principal = $('wrapMesaMes');
+  if (principal) {
+    var moviendo = false;
+    [[wrap, principal], [principal, wrap]].forEach(function (par) {
+      par[0].addEventListener('scroll', function () {
+        if (moviendo) return;
+        moviendo = true;
+        par[1].scrollLeft = par[0].scrollLeft;
+        moviendo = false;
+      });
+    });
+  }
 
   // Detalle desplegado de la categoría elegida
   if (catMesAbierta && porCat[catMesAbierta]) {
