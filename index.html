@@ -559,6 +559,12 @@
         <button class="btn" id="btnEvento">Guardar evento</button>
       </div>
     </div>
+    <div class="card">
+      <h2>Categorías mes a mes</h2>
+      <p style="font-size:.8rem;color:var(--suave);margin-bottom:8px;">El total gastado en cada categoría, en los últimos 6 meses — para armar la proyección de arriba con números reales. Tocá una categoría para desplegar sus movimientos.</p>
+      <div id="anCatMes" class="vacio">Sin gastos todavía.</div>
+      <div id="anCatDetalle"></div>
+    </div>
   </section>
 
   <!-- ══════════ ANÁLISIS ══════════ -->
@@ -581,11 +587,6 @@
     <div class="card">
       <h2>Gastos por categoría</h2>
       <div id="anGastosCat" class="vacio">Sin datos en este período.</div>
-    </div>
-    <div class="card">
-      <h2>Plata por cuenta (histórico)</h2>
-      <p style="font-size:.8rem;color:var(--suave);margin-bottom:8px;">Suma de ingresos menos gastos registrados en cada cuenta desde que empezaste a usar la app.</p>
-      <div id="anCuentas" class="vacio">Sin datos.</div>
     </div>
     <div class="card">
       <h2>Inversiones</h2>
@@ -621,12 +622,6 @@
         <input id="objMeta" type="number" inputmode="decimal" min="0" step="0.01" placeholder="¿Cuánto hay que juntar?">
         <button class="btn" id="btnObjetivo">Crear objetivo</button>
       </div>
-    </div>
-    <div class="card">
-      <h2>Categorías mes a mes</h2>
-      <p style="font-size:.8rem;color:var(--suave);margin-bottom:8px;">El total gastado en cada categoría, en los últimos 6 meses. Tocá una categoría para desplegar sus movimientos.</p>
-      <div id="anCatMes" class="vacio">Sin gastos todavía.</div>
-      <div id="anCatDetalle"></div>
     </div>
   </section>
 </main>
@@ -2853,6 +2848,7 @@ function pintarMeses() {
   });
   el.appendChild(btnG);
   pintarEventos();
+  pintarCatMes();
 }
 // ═══ Eventos proyectados ═══
 document.querySelectorAll('#evTipo button').forEach(function (b) {
@@ -3051,7 +3047,6 @@ function pintarAnalisis() {
   pintarSelectorMeses();
   pintarProyeccion();
   pintarObjetivos();
-  pintarCatMes();
   var mes = $('mesSelector').value;
   var gastosMes = conPendientes('GASTOS').filter(function (f) { return claveDePeriodo(f) === mes; });
   var ingresosMes = conPendientes('INGRESOS').filter(function (f) { return claveDePeriodo(f) === mes; });
@@ -3094,19 +3089,6 @@ function pintarAnalisis() {
   });
   barrasDesplegables($('anGastosCat'), sumarPor(gastosMes, 'categoria', 'monto'), fmtARS, porCat,
     estado.periodo === 'mes' ? presupuestoVigente() : null);
-
-  // Balance por cuenta: histórico completo (ingresos − gastos por cuenta/medio)
-  var cuentas = {};
-  (estado.datos.ingresos || []).forEach(function (f) {
-    var k = f.cuenta || 'Sin dato';
-    cuentas[k] = (cuentas[k] || 0) + (parseFloat(f.monto) || 0);
-  });
-  (estado.datos.gastos || []).forEach(function (f) {
-    var k = f.medio || 'Sin dato';
-    cuentas[k] = (cuentas[k] || 0) - (parseFloat(f.monto) || 0);
-  });
-  var paresCuentas = Object.keys(cuentas).map(function (k) { return [k, cuentas[k]]; }).sort(function (a, b) { return b[1] - a[1]; });
-  barras($('anCuentas'), paresCuentas, fmtARS);
 
   // Inversiones: aporte neto del mes + total histórico por plataforma,
   // separando pesos de dólares (las filas de tipo Valor no son movimientos)
